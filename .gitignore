@@ -1,0 +1,8 @@
+venv/
+.venv/
+__pycache__/
+.idea/
+.DS_Store
+*.pyc
+.env
+glove.840B.300d.txt
