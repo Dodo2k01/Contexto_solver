@@ -5,4 +5,5 @@ __pycache__/
 .DS_Store
 *.pyc
 .env
-glove.840B.300d.txt
+embeddings
+vocab
