@@ -1,6 +1,9 @@
+import json
+
 import requests as r
 import random
 import numpy as np
+import spacy
 from wordfreq import word_frequency
 from gensim.models import KeyedVectors
 from pathlib import Path
@@ -8,6 +11,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).parent.parent
 guess_url = 'https://api.contexto.me/machado/en/game'
 model = KeyedVectors.load(f"{BASE_DIR}/embeddings/filtered_model.kv")
+nlp = spacy.load("en_core_web_sm")
 
 max_rank_encountered = 80000
 
@@ -19,15 +23,25 @@ def solve_contexto(game_id, vocab):
     while not 0 in guesses.values():
         next_guess = find_best_move(possible_solutions, guesses)
         outcome_guess = make_guess(game_id, next_guess)
-        possible_solutions = update_possible_solutions(possible_solutions, guesses)
+        if outcome_guess is None:
+            if next_guess in possible_solutions:
+                possible_solutions.remove(next_guess)
+            if get_lemma_ver(next_guess) in possible_solutions:
+                possible_solutions.remove(get_lemma_ver(next_guess))
+            continue
         guesses[outcome_guess['lemma']] = outcome_guess['distance']
+        possible_solutions = update_possible_solutions_v2(possible_solutions, guesses)
     print(f'Game solved in {len(guesses)} tries!')
 
 
 def make_guess(game_id, guess):
     global max_rank_encountered
     response = r.get(f'{guess_url}/{game_id}/{guess}').json()
-    print(f'Original guess: {response['word']}, lemmatized guess: {response['lemma']}, distance: {response['distance']}')
+    print(response)
+    print()
+    if 'error' in response:
+        print(f'word {guess} not recognized by contexto!')
+        return None
     if response['distance'] > max_rank_encountered:
         print(f"New max distance encountered! New best guess: {response['lemma']}, with rank {response['distance']}")
         max_rank_encountered = response['distance']
@@ -44,7 +58,7 @@ def sort_based_on_frequency(word_list, top_n_words=None):
 
 def find_best_move(possible_solutions, guesses, rank_threshold_hot=500, rank_threshold_warm=2000):
     if not guesses:
-        first_guess_word = random.choice(sort_based_on_frequency(possible_solutions, 5000))
+        first_guess_word = 'tree'
         return first_guess_word
     else:
         guesses = dict(sorted(guesses.items(), key=lambda i : i[1]))
@@ -93,10 +107,22 @@ def update_possible_solutions(possible_solutions, guesses):
     return [w for w in possible_solutions if w in similar_words]
 
 def update_possible_solutions_v2(possible_solutions, guesses):
+    if len(guesses) < 2:
+        return possible_solutions
     best_guess = min(guesses, key=guesses.get)
     worst_guess = max(guesses, key=guesses.get)
     # best_sim = model.similarity(best_guess, best_guess)  # 1.0
-    return [w for w in possible_solutions
+    filtered =  [w for w in possible_solutions
             if w in model and model.similarity(w, best_guess) > model.similarity(w, worst_guess)]
+    if len(filtered) < 100:
+        print(f"Warning: only {len(filtered)} candidates left, keeping full list")
+        return possible_solutions
+    return filtered
+
+def get_lemma_ver(word):
+    return nlp(word)[0].lemma_
 
 if __name__ == '__main__':
+    with open(f"{BASE_DIR}/vocab/lemma_vocab_filtered.json") as f:
+        vocab = json.load(f)
+    solve_contexto(800, vocab)
