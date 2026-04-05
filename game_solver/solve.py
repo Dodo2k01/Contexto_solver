@@ -1,5 +1,6 @@
 import json
 import os
+import time
 import requests as r
 import random
 import numpy as np
@@ -15,7 +16,7 @@ nlp = spacy.load("en_core_web_sm")
 
 
 class ContextoSolver:
-    def __init__(self, game_id, vocab):
+    def __init__(self, game_id, vocab, verbose=0):
         self.used_words = set()
         self.game_id = game_id
         self.vocab = vocab if isinstance(vocab, list) else list(vocab)
@@ -23,10 +24,17 @@ class ContextoSolver:
         self.exploit_word = None
         self.exploit_fails = 0
         self.current_min_dist = len(model.key_to_index)
+        self.verbose = verbose
 
     def solve_contexto(self):
         illegal_words_tmp = set(load_illegal_words())
+        start = time.time()
+        timeout = 300
         while not 0 in self.guesses.values():
+            if time.time() - timeout > start:
+                if self.verbose > 0:
+                    print("Timeout - abandoning the game!")
+                break
             next_guess = self.find_best_move()
             outcome_guess = self.make_guess(next_guess)
             if outcome_guess is None:
@@ -47,16 +55,20 @@ class ContextoSolver:
                 self.exploit_word = outcome_word
             else:
                 self.exploit_fails += 1
-
-        print(f'Game solved in {len(self.guesses)} tries!')
+        success = 0 in self.guesses.values()
+        if self.verbose > 0 and success:
+            print(f'Game solved in {len(self.guesses)} tries!')
+        return success, len(self.guesses)
 
     def make_guess(self, guess):
         response = r.get(f'{guess_url}/{self.game_id}/{guess}').json()
-        print(response)
-        print()
-        if 'error' in response:
+        if self.verbose == 2:
             print(response)
             print()
+        if 'error' in response:
+            if self.verbose == 2:
+                print(response)
+                print()
             return None
         return response
 
@@ -83,6 +95,7 @@ class ContextoSolver:
             candidates = [w for w, _ in results if w not in self.used_words]
             return candidates[0]
 
+#HELPER METHODS
 
 def reversed_softmax(ranks):
     ranks = np.array(ranks) + 1
@@ -110,8 +123,6 @@ def weighted_mean_vector_v2(top_k):
     else:
         return pos_vec / pos_w - neg_vec / neg_w
 
-#HELPER METHODS
-
 def sort_based_on_frequency(word_list, top_n_words=None):
     if not isinstance(word_list, list):
         word_list = list(word_list)
@@ -132,28 +143,6 @@ def load_illegal_words():
     else:
         return set()
 
-# def update_possible_solutions(possible_solutions, guesses):
-#     best_guess = min(guesses, key=guesses.get)
-#     best_rank = guesses[best_guess]
-#     most_similar = model.most_similar(best_guess, topn=len(possible_solutions))
-#     ratio = best_rank / max_rank_encountered
-#     cut_off_idx = int((1 - ratio) * max_rank_encountered)
-#     most_similar = most_similar[:cut_off_idx]
-#     similar_words = set(w for w,_ in most_similar)
-#     return [w for w in possible_solutions if w in similar_words]
-#
-# def update_possible_solutions_v2(possible_solutions, guesses):
-#     if len(guesses) < 2:
-#         return possible_solutions
-#     best_guess = min(guesses, key=guesses.get)
-#     worst_guess = max(guesses, key=guesses.get)
-#     # best_sim = model.similarity(best_guess, best_guess)  # 1.0
-#     filtered =  [w for w in possible_solutions
-#             if w in model and model.similarity(w, best_guess) > model.similarity(w, worst_guess)]
-#     if len(filtered) < 100:
-#         print(f"Warning: only {len(filtered)} candidates left, keeping full list")
-#         return possible_solutions
-#     return filtered
 
 if __name__ == '__main__':
     with open(f"{BASE_DIR}/vocab/lemma_vocab_filtered.json") as f:
